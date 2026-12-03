@@ -5,6 +5,8 @@ import {
 
 const $ = (id) => document.getElementById(id);
 const chatEl = $("chat");
+// 주소 끝에 ?debug 를 붙이면 검색 점수 표(코사인·BM25)를 보여 줘요. 평가 실험할 때만 써요.
+const DEBUG = new URLSearchParams(location.search).has("debug");
 
 /* ---------- 서비스 이름 (config.js에서 바꿔요) ---------- */
 const fill = (s) => s.replaceAll("{{SERVICE}}", SERVICE_NAME);
@@ -316,7 +318,7 @@ async function ask(question) {
     if (!answer) ans.textContent = "(빈 답변이 왔어요. 모델명을 확인해 주세요.)";
     bot.append(badges);
     renderSources(bot, r.hits, answer);
-    renderRetrieval(bot, r);
+    if (DEBUG) renderRetrieval(bot, r);
 
     if (settings.judge && answer) {
       const pending = el("span", "badge muted", "판정 중…");
@@ -324,7 +326,8 @@ async function ask(question) {
       try {
         const j = await judge(question, r.hits, answer);
         pending.className = "badge " + (j.score >= 4 ? "ok" : j.score >= 3 ? "warn" : "bad");
-        pending.textContent = `자동 판정 ${j.score}/5 · ${settings.model}`;
+        pending.textContent = `자동 판정 ${j.score}/5`;
+        pending.title = `판정 엔진: ${settings.model}`;
         badges.after(el("div", "judge-note", `평어: ${j.comment}`));
       } catch (e) {
         pending.className = "badge muted";
