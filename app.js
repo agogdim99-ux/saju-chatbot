@@ -5,6 +5,7 @@ import {
 
 const $ = (id) => document.getElementById(id);
 const chatEl = $("chat");
+function setDot(id, state) { const d = document.getElementById(id); if (d) d.className = "dot " + state; }
 // 주소 끝에 ?debug 를 붙이면 검색 점수 표(코사인·BM25)를 보여 줘요. 평가 실험할 때만 써요.
 const DEBUG = new URLSearchParams(location.search).has("debug");
 
@@ -39,7 +40,8 @@ function validBase(url) {
 }
 function apiReady() { return validBase(settings.base) && settings.model; }
 function renderApiStatus() {
-  $("stApi").textContent = apiReady() ? `${settings.model} 연결됨` : "설정 필요 (오른쪽 위 API 설정)";
+  $("stApi").textContent = apiReady() ? settings.model : "설정 필요";
+  setDot("dotApi", apiReady() ? "ok" : "bad");
 }
 
 /* ---------- 자료 ---------- */
@@ -57,9 +59,9 @@ const corpusReady = Promise.all([
       docVecs = chunks.map((c) => emb.vectors[c.id]);
       embedInfo = emb;
     }
-    $("stCorpus").textContent = `페이지 청크 ${chunks.length}개` + (docVecs ? " · 임베딩 준비됨" : "");
+    $("stCorpus").textContent = `청크 ${chunks.length}개`;
   })
-  .catch(() => { $("stCorpus").textContent = "자료를 불러오지 못했어요"; });
+  .catch(() => { $("stCorpus").textContent = "불러오기 실패"; });
 
 /* ---------- BM25 ---------- */
 // 한국어는 띄어쓰기 단위가 길어서, 단어와 글자 두 개씩 묶은 조각(bigram)을 함께 씁니다.
@@ -129,12 +131,12 @@ async function retrieve(query, onProgress) {
     onProgress(`질문을 임베딩하는 중 (${EMBED_MODEL})`);
     const [qv] = await ollamaEmbed([QUERY_PREFIX + query]);
     cos = docVecs.map((v) => dot(qv, v));
-    $("stEmbed").textContent = `${EMBED_MODEL} 연결됨`;
+    $("stEmbed").textContent = "연결됨"; $("stEmbed").title = EMBED_MODEL; setDot("dotEmbed", "ok");
   } catch (e) {
     // 임베딩 서버에 닿지 않으면 BM25만으로 검색해요.
     vecError = e;
     cos = chunks.map(() => 0);
-    $("stEmbed").textContent = "연결 실패 · BM25만 사용 중";
+    $("stEmbed").textContent = "BM25만"; $("stEmbed").title = "임베딩 서버 연결 실패"; setDot("dotEmbed", "bad");
   }
   const rank = (arr) => {
     const order = arr.map((s, i) => [s, i]).sort((a, b) => b[0] - a[0]);
@@ -293,6 +295,7 @@ async function ask(question) {
   if (busy || !question.trim()) return;
   if (!apiReady()) { openSettings("먼저 API 주소와 모델명을 넣어 주세요."); return; }
   busy = true; $("send").disabled = true;
+  document.body.classList.add("chatting");
 
   chatEl.append(el("div", "msg user", question));
   const bot = el("div", "msg bot");
@@ -301,7 +304,7 @@ async function ask(question) {
   bot.append(prog, ans);
   chatEl.append(bot);
   bot.scrollIntoView({ behavior: "smooth", block: "end" });
-  const setProg = (t) => { prog.textContent = t; $("stEmbed").textContent = t; };
+  const setProg = (t) => { prog.textContent = t; setDot("dotEmbed", "busy"); };
 
   try {
     const r = await retrieve(question, setProg);
@@ -415,5 +418,5 @@ document.querySelectorAll("[data-preset]").forEach((b) => b.addEventListener("cl
   store.set("wh.nothink", "1");
   history.replaceState(null, "", location.pathname);
   renderApiStatus();
-  $("stApi").textContent = `${settings.model} · Colab GPU 연결됨`;
+  $("stApi").textContent = `${settings.model} · Colab`;
 })();
