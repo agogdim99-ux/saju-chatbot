@@ -1,6 +1,6 @@
 import {
   SERVICE_NAME, BOT_NAME, SITE_BASE, EMBED_BASE, EMBED_MODEL, EMBED_KEEP_ALIVE,
-  QUERY_PREFIX, DOC_PREFIX, TOP_K, WEAK_THRESHOLD, RRF_K,
+  QUERY_PREFIX, DOC_PREFIX, TOP_K, WEAK_THRESHOLD, RRF_K, PROXY_BASE, PROXY_MODEL,
 } from "./config.js";
 
 const $ = (id) => document.getElementById(id);
@@ -20,10 +20,12 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* 저장 불가 환경 */ } },
   del(k) { try { localStorage.removeItem(k); } catch { /* noop */ } },
 };
+// 방문자가 아무것도 설정하지 않았으면 기본 중계 서버(키가 숨겨진 Worker)를 써요.
+const useProxy = !store.get("wh.base") && Boolean(PROXY_BASE);
 const settings = {
-  base: store.get("wh.base"),
-  key: store.get("wh.key"),
-  model: store.get("wh.model"),
+  base: useProxy ? PROXY_BASE : store.get("wh.base"),
+  key: useProxy ? "" : store.get("wh.key"),
+  model: useProxy ? PROXY_MODEL : store.get("wh.model"),
   judge: store.get("wh.judge", "1") === "1",
   noThink: store.get("wh.nothink", "0") === "1",
   embedBase: store.get("wh.embed", EMBED_BASE),
@@ -40,7 +42,7 @@ function validBase(url) {
 }
 function apiReady() { return validBase(settings.base) && settings.model; }
 function renderApiStatus() {
-  $("stApi").textContent = apiReady() ? settings.model : "설정 필요";
+  $("stApi").textContent = !apiReady() ? "설정 필요" : settings.base === PROXY_BASE ? "기본 서버" : settings.model;
   setDot("dotApi", apiReady() ? "ok" : "bad");
 }
 
@@ -372,7 +374,8 @@ $("sSave").addEventListener("click", () => {
   if (!validBase(base)) { err.hidden = false; err.textContent = "원격 주소는 https://로 시작해야 해요. 로컬은 http://localhost만 돼요."; return; }
   if (!model) { err.hidden = false; err.textContent = "모델명을 넣어 주세요."; return; }
   Object.assign(settings, { base, key: $("sKey").value.trim(), model, judge: $("sJudge").checked, noThink: $("sNoThink").checked });
-  store.set("wh.base", base); store.set("wh.key", settings.key); store.set("wh.model", model);
+  if (PROXY_BASE && base === PROXY_BASE) { store.del("wh.base"); store.del("wh.key"); store.del("wh.model"); settings.key = ""; }
+  else { store.set("wh.base", base); store.set("wh.key", settings.key); store.set("wh.model", model); }
   store.set("wh.judge", settings.judge ? "1" : "0");
   store.set("wh.nothink", settings.noThink ? "1" : "0");
   settings.embedBase = $("sEmbed").value.trim() || EMBED_BASE; store.set("wh.embed", settings.embedBase);
@@ -388,13 +391,14 @@ renderApiStatus();
 /* ---------- 빠른 설정 ---------- */
 // 키는 넣지 않아요. 주소와 모델명, 추론 끄기만 채워요.
 const PRESETS = {
+  proxy: { base: PROXY_BASE, model: PROXY_MODEL, noThink: false, key: "" },
   gemini: { base: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-3.5-flash-lite", noThink: false },
   ollama: { base: "http://localhost:11434/v1", model: "qwen3.5:0.8b", noThink: true, key: "ollama" },
 };
 document.querySelectorAll("[data-preset]").forEach((b) => b.addEventListener("click", () => {
   const p = PRESETS[b.dataset.preset];
   $("sBase").value = p.base; $("sModel").value = p.model; $("sNoThink").checked = p.noThink;
-  if (p.key) $("sKey").value = p.key;
+  if (p.key !== undefined) $("sKey").value = p.key;
   else if ($("sKey").value === "ollama") $("sKey").value = "";
   $("sKey").focus();
 }));
@@ -420,3 +424,6 @@ document.querySelectorAll("[data-preset]").forEach((b) => b.addEventListener("cl
   renderApiStatus();
   $("stApi").textContent = `${settings.model} · Colab`;
 })();
+
+// 기본 서버가 없으면 그 버튼은 숨겨요.
+if (!PROXY_BASE) { const b = document.getElementById("presetProxy"); if (b) b.hidden = true; }

@@ -22,3 +22,9 @@ export const DOC_PREFIX = "title: none | text: ";
 export const TOP_K = 4;            // 프롬프트에 넣을 청크 수
 export const WEAK_THRESHOLD = 0.68; // top-1 코사인이 이보다 낮으면 "근거 약함". embeddinggemma-2:270m 측정값: 답할 질문 0.74~0.83, 주제 밖 0.61~0.63
 export const RRF_K = 60;           // 벡터 순위와 BM25 순위를 합칠 때 쓰는 상수
+
+// ── 기본 답변 서버 (키 없이 쓰는 중계 서버) ─────────────
+// 방문자가 API 설정을 하지 않으면 이 서버로 답변을 받아요. Gemini 키는 서버(Cloudflare Worker) 안에만 있어요.
+// worker/ 폴더를 배포한 뒤 그 주소 + "/v1"을 넣으세요. 비워 두면 방문자가 직접 API를 설정해야 해요.
+export const PROXY_BASE = "";
+export const PROXY_MODEL = "gemini-3.5-flash-lite"; // 표시용. 실제 모델은 worker/wrangler.toml의 MODEL이 정해요.

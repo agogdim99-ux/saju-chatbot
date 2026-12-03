@@ -1,0 +1,14 @@
+name = "saju-chatbot-proxy"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+MODEL = "gemini-3.5-flash-lite"
+# 이 주소에서 온 요청만 받아요 (쉼표로 구분)
+ALLOWED_ORIGINS = "https://agogdim99-ux.github.io,http://localhost:5173"
+
+# 방문자(IP)마다 분당 20회까지
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "1001"
+simple = { limit = 20, period = 60 }
