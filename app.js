@@ -378,3 +378,17 @@ $("sClear").addEventListener("click", () => {
 });
 
 renderApiStatus();
+
+/* ---------- 빠른 설정 ---------- */
+// 키는 넣지 않아요. 주소와 모델명, 추론 끄기만 채워요.
+const PRESETS = {
+  gemini: { base: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash", noThink: false },
+  ollama: { base: "http://localhost:11434/v1", model: "qwen3.5:0.8b", noThink: true, key: "ollama" },
+};
+document.querySelectorAll("[data-preset]").forEach((b) => b.addEventListener("click", () => {
+  const p = PRESETS[b.dataset.preset];
+  $("sBase").value = p.base; $("sModel").value = p.model; $("sNoThink").checked = p.noThink;
+  if (p.key) $("sKey").value = p.key;
+  else if ($("sKey").value === "ollama") $("sKey").value = "";
+  $("sKey").focus();
+}));
