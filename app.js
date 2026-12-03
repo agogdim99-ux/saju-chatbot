@@ -19,7 +19,10 @@ const settings = {
   key: store.get("wh.key"),
   model: store.get("wh.model"),
   judge: store.get("wh.judge", "1") === "1",
+  noThink: store.get("wh.nothink", "0") === "1",
 };
+// 추론 모델(qwen3 등)이 답 전에 길게 생각하지 않도록 할 때만 보내요. 일부 API는 이 값을 거부할 수 있어요.
+const extra = () => (settings.noThink ? { reasoning_effort: "none" } : {});
 
 function validBase(url) {
   try {
@@ -171,6 +174,7 @@ async function streamAnswer(question, hits, onToken, onThinking) {
       model: settings.model,
       stream: true,
       temperature: 0.2,
+      ...extra(),
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: `[자료]\n${contextBlock(hits)}\n\n[질문]\n${question}` },
@@ -216,6 +220,7 @@ async function judge(question, hits, answer) {
     body: JSON.stringify({
       model: settings.model,
       temperature: 0,
+      ...extra(),
       messages: [
         { role: "system", content: JUDGE_PROMPT },
         { role: "user", content: `[자료]\n${contextBlock(hits)}\n\n[질문]\n${question}\n\n[답변]\n${answer}` },
@@ -345,6 +350,7 @@ document.querySelectorAll(".ex").forEach((b) => b.addEventListener("click", () =
 function openSettings(msg) {
   $("sBase").value = settings.base; $("sKey").value = settings.key;
   $("sModel").value = settings.model; $("sJudge").checked = settings.judge;
+  $("sNoThink").checked = settings.noThink;
   const err = $("sErr"); err.hidden = !msg; err.textContent = msg || "";
   $("settings").showModal();
 }
@@ -354,9 +360,10 @@ $("sSave").addEventListener("click", () => {
   const err = $("sErr");
   if (!validBase(base)) { err.hidden = false; err.textContent = "원격 주소는 https://로 시작해야 해요. 로컬은 http://localhost만 돼요."; return; }
   if (!model) { err.hidden = false; err.textContent = "모델명을 넣어 주세요."; return; }
-  Object.assign(settings, { base, key: $("sKey").value.trim(), model, judge: $("sJudge").checked });
+  Object.assign(settings, { base, key: $("sKey").value.trim(), model, judge: $("sJudge").checked, noThink: $("sNoThink").checked });
   store.set("wh.base", base); store.set("wh.key", settings.key); store.set("wh.model", model);
   store.set("wh.judge", settings.judge ? "1" : "0");
+  store.set("wh.nothink", settings.noThink ? "1" : "0");
   renderApiStatus();
   $("settings").close();
 });
