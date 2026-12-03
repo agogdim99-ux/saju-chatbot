@@ -30,3 +30,8 @@ node scripts/embed-chunks.mjs --check   # 예시 질문의 top-1 유사도 확�
 ```
 
 > API 키는 브라우저 localStorage에만 저장됩니다. 상용 서비스에 붙일 때는 키를 숨기는 서버 중계가 필요합니다.
+
+## Colab GPU로 돌리기 (RAM이 부족할 때)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/agogdim99-ux/saju-chatbot/blob/main/colab/ollama_server.ipynb)
+
+Colab 무료 T4 GPU에서 Ollama(`qwen3.5:9b` + `embeddinggemma-2:270m`)를 켜고 Cloudflare 임시 터널로 `https://` 주소를 만듭니다. 노트북 마지막 셀이 주는 링크를 열면 챗봇 설정이 자동으로 들어갑니다. 노트북은 `python scripts/make-colab.py`로 다시 만들 수 있습니다.

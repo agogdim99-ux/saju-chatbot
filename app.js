@@ -392,3 +392,25 @@ document.querySelectorAll("[data-preset]").forEach((b) => b.addEventListener("cl
   else if ($("sKey").value === "ollama") $("sKey").value = "";
   $("sKey").focus();
 }));
+
+/* ---------- Colab 연결 링크 (?colab=https://…trycloudflare.com&model=…) ---------- */
+// Colab 노트북이 만들어 준 링크로 열면 답변 API와 임베딩 서버를 그 주소로 한 번에 설정해요.
+(() => {
+  const params = new URLSearchParams(location.search);
+  const colab = params.get("colab");
+  if (!colab) return;
+  let u;
+  try { u = new URL(colab); } catch { return; }
+  if (u.protocol !== "https:" || !u.hostname.endsWith(".trycloudflare.com")) return;
+  const origin = u.origin;
+  Object.assign(settings, {
+    base: `${origin}/v1`, key: "colab", model: params.get("model") || "qwen3.5:9b",
+    embedBase: origin, noThink: true,
+  });
+  store.set("wh.base", settings.base); store.set("wh.key", settings.key);
+  store.set("wh.model", settings.model); store.set("wh.embed", settings.embedBase);
+  store.set("wh.nothink", "1");
+  history.replaceState(null, "", location.pathname);
+  renderApiStatus();
+  $("stApi").textContent = `${settings.model} · Colab GPU 연결됨`;
+})();
