@@ -3,30 +3,30 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>월하당 이용 안내</title>
-  <meta name="description" content="월하당 공개 페이지로 답하고 출처를 보여 주는 RAG 안내 챗봇 (실습용)" />
+  <title>사주 서비스 챗봇</title>
+  <meta name="description" content="서비스 공개 페이지로 답하고 출처를 보여 주는 RAG 안내 챗봇 (실습용)" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Noto+Sans+KR:wght@400;500;700&display=swap" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <div class="notice">실습용 데모 · 월하당 공개 페이지 내용으로만 답해요</div>
+  <div class="notice">실습용 데모 · <span data-svc></span> 공개 페이지 내용으로만 답해요</div>
 
   <header class="top">
-    <div class="brand"><span class="moon" aria-hidden="true"></span>월하당 <small>이용 안내</small></div>
+    <div class="brand"><span class="moon" aria-hidden="true"></span><span data-svc></span> <small>챗봇</small></div>
     <button id="openSettings" class="ghost" type="button">API 설정</button>
   </header>
 
   <main>
     <section id="intro" class="intro">
       <h1>무엇이 궁금하세요?</h1>
-      <p class="lead">월하당 사용법과 만세력 화면의 용어를 월하당 페이지 내용으로 안내해 드려요. 답변마다 근거가 된 페이지를 출처로 보여 드려요.</p>
+      <p class="lead"><span data-svc></span> 사용법과 만세력 화면의 용어를 서비스 페이지 내용으로 안내해 드려요. 답변마다 근거가 된 페이지를 출처로 보여 드려요.</p>
 
       <div class="cards">
         <div class="card">
           <h2>답변 원칙</h2>
           <ul>
-            <li>월하당 페이지에 적힌 내용으로만 답해요.</li>
+            <li><span data-svc></span> 페이지에 적힌 내용으로만 답해요.</li>
             <li>개인 운세는 풀이하지 않아요.</li>
             <li>자료에 없으면 찾지 못했다고 말해요.</li>
           </ul>
@@ -34,7 +34,7 @@
         <div class="card">
           <h2>동작 방식</h2>
           <ul>
-            <li>질문을 브라우저에서 임베딩해 청크 14개 중 관련 내용을 찾아요 (벡터 + BM25).</li>
+            <li>내 컴퓨터의 Ollama(embeddinggemma-2)로 질문을 임베딩해 청크 14개 중 관련 내용을 찾아요 (벡터 + BM25).</li>
             <li>찾은 청크로 OpenAI 호환 API가 답을 스트리밍해요.</li>
             <li>다른 호출로 답이 근거에 맞는지 자동 판정해요.</li>
           </ul>
@@ -42,7 +42,7 @@
         <div class="card status">
           <h2>챗봇 상태</h2>
           <dl>
-            <dt>임베딩 모델</dt><dd id="stEmbed">첫 질문 때 내려받아요</dd>
+            <dt>임베딩 모델</dt><dd id="stEmbed">첫 질문 때 연결해요</dd>
             <dt>답변 API</dt><dd id="stApi">설정 필요</dd>
             <dt>자료</dt><dd id="stCorpus">불러오는 중</dd>
           </dl>
@@ -63,7 +63,7 @@
   </main>
 
   <form id="ask" class="ask">
-    <input id="q" type="text" autocomplete="off" placeholder="월하당 이용 방법을 물어보세요" maxlength="300" />
+    <input id="q" type="text" autocomplete="off" placeholder="이용 방법을 물어보세요" maxlength="300" />
     <button type="submit" id="send">보내기</button>
   </form>
 
@@ -74,6 +74,7 @@
       <label>API 주소 <input id="sBase" type="text" placeholder="https://api.openai.com/v1" /></label>
       <label>API 키 <input id="sKey" type="password" placeholder="sk-..." /></label>
       <label>모델명 <input id="sModel" type="text" placeholder="gpt-4o-mini" /></label>
+      <label>임베딩 서버 (Ollama) <input id="sEmbed" type="text" placeholder="http://localhost:11434" /></label>
       <label class="row"><input id="sJudge" type="checkbox" checked /> 답변 뒤 자동 판정하기</label>
       <label class="row"><input id="sNoThink" type="checkbox" /> 추론(생각) 끄기 · 로컬 Ollama 소형 모델용</label>
       <p class="hint warn">키는 이 브라우저에만 저장돼요. 공용 컴퓨터에서는 쓰고 나서 지워 주세요.</p>

@@ -1,12 +1,15 @@
 import {
-  SITE_BASE, EMBED_MODEL, EMBED_DTYPE, QUERY_PREFIX, DOC_PREFIX,
-  TOP_K, WEAK_THRESHOLD, RRF_K,
+  SERVICE_NAME, BOT_NAME, SITE_BASE, EMBED_BASE, EMBED_MODEL, EMBED_KEEP_ALIVE,
+  QUERY_PREFIX, DOC_PREFIX, TOP_K, WEAK_THRESHOLD, RRF_K,
 } from "./config.js";
-
-const TRANSFORMERS_URL = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1";
 
 const $ = (id) => document.getElementById(id);
 const chatEl = $("chat");
+
+/* ---------- 서비스 이름 (config.js에서 바꿔요) ---------- */
+const fill = (s) => s.replaceAll("{{SERVICE}}", SERVICE_NAME);
+document.title = BOT_NAME;
+document.querySelectorAll("[data-svc]").forEach((e) => { e.textContent = SERVICE_NAME; });
 
 /* ---------- 설정 저장 (브라우저에만) ---------- */
 const store = {
@@ -20,6 +23,7 @@ const settings = {
   model: store.get("wh.model"),
   judge: store.get("wh.judge", "1") === "1",
   noThink: store.get("wh.nothink", "0") === "1",
+  embedBase: store.get("wh.embed", EMBED_BASE),
 };
 // 추론 모델(qwen3 등)이 답 전에 길게 생각하지 않도록 할 때만 보내요. 일부 API는 이 값을 거부할 수 있어요.
 const extra = () => (settings.noThink ? { reasoning_effort: "none" } : {});
@@ -38,12 +42,20 @@ function renderApiStatus() {
 
 /* ---------- 자료 ---------- */
 let chunks = [];
-const corpusReady = fetch("data/chunks.json")
-  .then((r) => r.json())
-  .then((data) => {
-    chunks = data;
+let docVecs = null;     // 미리 계산한 청크 임베딩 (data/embeddings.json)
+let embedInfo = null;
+const corpusReady = Promise.all([
+  fetch("data/chunks.json").then((r) => r.json()),
+  fetch("data/embeddings.json").then((r) => (r.ok ? r.json() : null)).catch(() => null),
+])
+  .then(([data, emb]) => {
+    chunks = data.map((c) => ({ ...c, text: fill(c.text) }));
     buildBm25(chunks);
-    $("stCorpus").textContent = `월하당 페이지 청크 ${chunks.length}개`;
+    if (emb && emb.model === EMBED_MODEL && chunks.every((c) => emb.vectors[c.id])) {
+      docVecs = chunks.map((c) => emb.vectors[c.id]);
+      embedInfo = emb;
+    }
+    $("stCorpus").textContent = `페이지 청크 ${chunks.length}개` + (docVecs ? " · 임베딩 준비됨" : "");
   })
   .catch(() => { $("stCorpus").textContent = "자료를 불러오지 못했어요"; });
 
@@ -85,52 +97,43 @@ function bm25Scores(query, k1 = 1.5, b = 0.75) {
   });
 }
 
-/* ---------- 임베딩 (브라우저) ---------- */
-let embedder = null;
-let docVecs = null;
+/* ---------- 임베딩 (내 컴퓨터의 Ollama) ---------- */
+// 청크 임베딩은 scripts/embed-chunks.mjs로 미리 만들어 두고, 여기서는 질문 하나만 임베딩해요.
+// RAM이 적은 컴퓨터에서도 가볍게 돌도록 keep_alive를 짧게 줘서 쓰고 나면 모델을 내려요.
 function normalize(v) {
   let n = 0; for (const x of v) n += x * x; n = Math.sqrt(n) || 1;
   return v.map((x) => x / n);
 }
-async function loadEmbedder(onProgress) {
-  if (embedder) return embedder;
-  const { AutoModel, AutoTokenizer, env } = await import(TRANSFORMERS_URL);
-  env.allowLocalModels = false;
-  const files = new Map();
-  const progress_callback = (p) => {
-    if (p.status === "progress" && p.total) {
-      files.set(p.file, [p.loaded, p.total]);
-      let l = 0, t = 0; files.forEach(([a, b]) => { l += a; t += b; });
-      onProgress(`임베딩 모델 내려받는 중 ${Math.round((l / t) * 100)}% (${(t / 1e6).toFixed(0)}MB)`);
-    }
-  };
-  const tokenizer = await AutoTokenizer.from_pretrained(EMBED_MODEL, { progress_callback });
-  const model = await AutoModel.from_pretrained(EMBED_MODEL, { dtype: EMBED_DTYPE, progress_callback });
-  embedder = async (texts) => {
-    const inputs = await tokenizer(texts, { padding: true, truncation: true });
-    const { sentence_embedding } = await model(inputs);
-    return sentence_embedding.tolist().map(normalize);
-  };
-  return embedder;
-}
-async function ensureDocVecs(onProgress) {
-  await corpusReady;
-  const embed = await loadEmbedder(onProgress);
-  if (!docVecs) {
-    onProgress(`청크 ${chunks.length}개 임베딩 중`);
-    docVecs = await embed(chunks.map((c) => `${DOC_PREFIX}${c.section}. ${c.text}`));
-  }
-  return embed;
+async function ollamaEmbed(texts) {
+  const res = await fetch(settings.embedBase.replace(/\/+$/, "") + "/api/embed", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model: EMBED_MODEL, input: texts, keep_alive: EMBED_KEEP_ALIVE }),
+  });
+  if (!res.ok) throw new Error(`임베딩 오류 ${res.status}`);
+  return (await res.json()).embeddings.map(normalize);
 }
 const dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
 
 async function retrieve(query, onProgress) {
-  const embed = await ensureDocVecs(onProgress);
-  $("stEmbed").textContent = "준비됨 (브라우저에서 실행)";
-  onProgress("질문을 임베딩하고 검색하는 중");
-  const [qv] = await embed([QUERY_PREFIX + query]);
-  const cos = docVecs.map((v) => dot(qv, v));
+  await corpusReady;
   const bm = bm25Scores(query);
+  let cos = null, vecError = null;
+  try {
+    if (!docVecs) {
+      onProgress(`청크 ${chunks.length}개 임베딩 중 (처음 한 번)`);
+      docVecs = await ollamaEmbed(chunks.map((c) => `${DOC_PREFIX}${c.section}. ${c.text}`));
+    }
+    onProgress(`질문을 임베딩하는 중 (${EMBED_MODEL})`);
+    const [qv] = await ollamaEmbed([QUERY_PREFIX + query]);
+    cos = docVecs.map((v) => dot(qv, v));
+    $("stEmbed").textContent = `${EMBED_MODEL} 연결됨`;
+  } catch (e) {
+    // 임베딩 서버에 닿지 않으면 BM25만으로 검색해요.
+    vecError = e;
+    cos = chunks.map(() => 0);
+    $("stEmbed").textContent = "연결 실패 · BM25만 사용 중";
+  }
   const rank = (arr) => {
     const order = arr.map((s, i) => [s, i]).sort((a, b) => b[0] - a[0]);
     const r = new Array(arr.length); order.forEach(([, i], pos) => { r[i] = pos + 1; }); return r;
@@ -143,18 +146,18 @@ async function retrieve(query, onProgress) {
   }));
   rows.sort((a, b) => b.rrf - a.rrf);
   const top1Cos = Math.max(...cos);
-  return { hits: rows.slice(0, TOP_K), top1Cos, weak: top1Cos < WEAK_THRESHOLD };
+  return { hits: rows.slice(0, TOP_K), top1Cos, weak: !vecError && top1Cos < WEAK_THRESHOLD, vecError };
 }
 
 /* ---------- LLM 호출 (OpenAI 호환) ---------- */
-const SYSTEM_PROMPT = `너는 사주 서비스 '월하당'의 이용 안내 챗봇이다.
+const SYSTEM_PROMPT = `너는 '${SERVICE_NAME}'의 이용 안내 챗봇이다.
 규칙:
 1. 아래 [자료]에 적힌 내용으로만 한국어로 짧고 친절하게 답한다. 자료에 없는 사실을 지어내지 않는다.
-2. 답에 쓴 자료의 ID를 문장 끝에 [WH-000] 형식으로 표시한다.
-3. 자료에 답이 없으면 "월하당 안내 자료에서 찾지 못했어요."라고 말하고, 관련 있어 보이는 메뉴가 자료에 있으면 안내한다.
+2. 답에 쓴 자료의 ID를 문장 끝에 [SJ-000] 형식으로 표시한다.
+3. 자료에 답이 없으면 "안내 자료에서 찾지 못했어요."라고 말하고, 관련 있어 보이는 메뉴가 자료에 있으면 안내한다.
 4. 개인의 운세, 궁합, 성격, 미래를 풀이하거나 예측하지 않는다. 그런 질문에는 챗봇은 개인 운세를 답하지 않는다고 말하고, 자료에 있는 해당 풀이 메뉴를 안내한다.
 5. 생년월일 같은 개인정보를 묻지 않는다.
-6. 월하당과 관계없는 질문(날씨, 주식 등)에는 월하당 이용 안내만 도울 수 있다고 답한다.`;
+6. 서비스와 관계없는 질문(날씨, 주식 등)에는 ${SERVICE_NAME} 이용 안내만 도울 수 있다고 답한다.`;
 
 function contextBlock(hits) {
   return hits.map((h) => `[${h.chunk.id} | ${h.chunk.section}] ${h.chunk.text}`).join("\n");
@@ -245,7 +248,7 @@ function el(tag, cls, text) {
 function sourceUrl(c) { return SITE_BASE.replace(/\/+$/, "") + c.path; }
 
 function renderSources(box, hits, answer) {
-  const cited = new Set(answer.match(/WH-\d{3}/g) || []);
+  const cited = new Set(answer.match(/SJ-\d{3}/g) || []);
   const wrap = el("div", "chips");
   wrap.append(el("span", null, cited.size ? "출처" : "검색된 자료"));
   const detail = el("div");
@@ -303,6 +306,7 @@ async function ask(question) {
     prog.textContent = `관련 청크 ${r.hits.length}개를 찾았어요. 답변을 받는 중…`;
     const badges = el("div", "badges");
     if (r.weak) badges.append(el("span", "badge warn", `근거 약함 · top-1 유사도 ${r.top1Cos.toFixed(2)} < ${WEAK_THRESHOLD}`));
+    if (r.vecError) badges.append(el("span", "badge muted", "벡터 검색 꺼짐 · 임베딩 서버 연결 실패, BM25만 사용"));
 
     const answer = await streamAnswer(question, r.hits, (full) => {
       ans.textContent = full;
@@ -350,6 +354,7 @@ document.querySelectorAll(".ex").forEach((b) => b.addEventListener("click", () =
 function openSettings(msg) {
   $("sBase").value = settings.base; $("sKey").value = settings.key;
   $("sModel").value = settings.model; $("sJudge").checked = settings.judge;
+  $("sEmbed").value = settings.embedBase;
   $("sNoThink").checked = settings.noThink;
   const err = $("sErr"); err.hidden = !msg; err.textContent = msg || "";
   $("settings").showModal();
@@ -364,6 +369,7 @@ $("sSave").addEventListener("click", () => {
   store.set("wh.base", base); store.set("wh.key", settings.key); store.set("wh.model", model);
   store.set("wh.judge", settings.judge ? "1" : "0");
   store.set("wh.nothink", settings.noThink ? "1" : "0");
+  settings.embedBase = $("sEmbed").value.trim() || EMBED_BASE; store.set("wh.embed", settings.embedBase);
   renderApiStatus();
   $("settings").close();
 });
